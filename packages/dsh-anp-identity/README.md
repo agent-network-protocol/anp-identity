@@ -351,7 +351,7 @@ See [Shared protocol management](PROTOCOL-MANAGEMENT.md) for schema/CAS persiste
 
 Load `@agent-network-protocol/dsh-anp-identity/mcp-signing-provider` after the Identity service in `cordis.yml`. It requires a DSH MCP client that exports `McpSigningProviderRegistry`. Set `bindings` to a map from connection credential references to existing `identityRef` and `policyRef` pairs. In the actual `@deepseek-ai/dsh-mcp-client` row, set `authentication.provider` to `anp-identity` (or the adapter's configured `name`) and `authentication.credentialRef` to one of those map keys. The policy must name the installed MCP client as its consumer and authorize the exact target and scopes. Identity uses the real Loader caller for this check and keeps signing in the local identity store.
 
-The published MCP client `0.2.2-rc.3` predates the signing registry. Use a matching source candidate for integration until an official MCP package provides the registry. Verify the actual registry installation with strict npm peer checks before releasing the adapter and pin its peer range to the first compatible release. The Identity service can load without an MCP client when the optional adapter is omitted.
+The published MCP client `0.2.2-rc.3` predates the signing registry. Use a matching source candidate for integration until an official MCP package provides the registry. The adapter resolves the MCP client through the Host loader only when enabled. The base package does not select an MCP dependency tree during installation. The Identity service can load without an MCP client when the optional adapter is omitted.
 
 ## Agent settings access
 
