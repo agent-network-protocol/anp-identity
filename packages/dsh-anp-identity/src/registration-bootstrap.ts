@@ -49,7 +49,25 @@ export type RegistrationBootstrapConfig = z.infer<typeof RegistrationBootstrapCo
 export type RegistrationBootstrapInput = z.input<typeof RegistrationBootstrapConfigSchema>
 export type RegistrationBootstrapPhase = 'awaiting_approval' | 'awaiting_email_verification' | 'awaiting_phone_verification' | 'registering'
   | 'publishing' | 'published' | 'registration_uncertain' | 'blocked' | 'disposed'
-export type RegistrationBootstrapReason = 'approval_unavailable' | 'approval_denied' | 'invalid_configuration'
+const rejectionReasons = ['registration_quota_exceeded', 'handle_unavailable', 'otp_invalid', 'registration_closed'] as const
+type RejectionReason = typeof rejectionReasons[number]
+class RegistrationRejected extends Error {
+  constructor(readonly reason: RejectionReason) { super(reason) }
+}
+
+function registrationRejection(error: { code?: unknown; message?: unknown; data?: { awiki_code?: unknown } }): RejectionReason | undefined {
+  const code = error.data?.awiki_code
+  if (code === 'identity.registration_quota_exceeded') return 'registration_quota_exceeded'
+  if (code === 'identity.handle_unavailable') return 'handle_unavailable'
+  // Older services only supply a message. Never expose that text to the UI or journal.
+  if (code !== undefined || typeof error.message !== 'string') return
+  if (/^Handle registration quota exceeded [(][0-9]+[/][0-9]+[)]$/u.test(error.message)) return 'registration_quota_exceeded'
+  if (/^Handle '[^']+' 已被占用$/u.test(error.message)) return 'handle_unavailable'
+  if (error.message === '验证码无效或已过期') return 'otp_invalid'
+  if (error.message === 'Handle registration is currently closed. Only whitelisted phone numbers, emails, or Telegram users can register.') return 'registration_closed'
+}
+
+export type RegistrationBootstrapReason = RejectionReason | 'approval_unavailable' | 'approval_denied' | 'invalid_configuration'
   | 'credential_unavailable' | 'email_unavailable' | 'phone_unavailable' | 'provider_unavailable' | 'publication_failed' | 'client_upgrade_required'
 /** Safe manager/UI projection; no factor, credential, key or remote response is returned. */
 export interface RegistrationBootstrapStatus {
@@ -71,6 +89,7 @@ const JournalSchema = z.object({
   schema: z.literal(1), fingerprint: z.string().regex(/^[a-f0-9]{64}$/u),
   emailAttempted: z.boolean(), phoneAttempted: z.boolean().default(false), phoneDelivered: z.boolean().default(false),
   registerStarted: z.boolean(), registered: z.boolean(),
+  rejection: z.enum(rejectionReasons).optional(),
   webOperationId: z.string().uuid().optional(),
 }).strict()
 type Journal = z.infer<typeof JournalSchema>
@@ -144,8 +163,9 @@ export function startRegistrationBootstrap(options: {
     const request = new Request(input, init)
     if (new URL(request.url).origin !== config.origin) throw new Error('bootstrap_origin_mismatch')
     request.headers.set('X-AWiki-Client-Version', header)
-    const isRegister = request.method === 'POST' && new URL(request.url).pathname === '/user-service/v1/did-auth/rpc'
-      && (await request.clone().json() as { method?: unknown }).method === 'register'
+    const rpc = request.method === 'POST' && new URL(request.url).pathname === '/user-service/v1/did-auth/rpc'
+      ? await request.clone().json() as { method?: unknown; id?: unknown } : undefined
+    const isRegister = rpc?.method === 'register'
     assertActive()
     const reply = await (options.fetch ?? fetch)(new Request(request, {
       redirect: 'manual', signal: AbortSignal.any([request.signal, controller.signal]),
@@ -155,7 +175,13 @@ export function startRegistrationBootstrap(options: {
       if ((reply.headers.get('content-type') ?? '').startsWith('application/json')) {
         const envelope = await responseObject(reply.clone(), 131072, () => { void reply.body?.cancel().catch(() => {}) })
         assertActive()
-        const error = envelope.error as { data?: { awiki_code?: unknown } } | undefined
+        const error = envelope.error as { code?: number; message?: unknown; data?: { awiki_code?: unknown } } | undefined
+        if (isRegister && reply.status === 200 && !reply.redirected && envelope.jsonrpc === '2.0'
+          && typeof rpc.id === 'string' && envelope.id === rpc.id && !('result' in envelope)
+          && error?.code !== undefined && [-32001, -32003, -32004].includes(error.code)) {
+          const reason = registrationRejection(error)
+          if (reason) throw new RegistrationRejected(reason)
+        }
         if (error?.data?.awiki_code === 'client.upgrade_required') {
           await reply.body?.cancel(); throw new BootstrapUpgradeRequired(isRegister)
         }
@@ -291,6 +317,7 @@ export function startRegistrationBootstrap(options: {
       assertActive()
       const state = await journal()
       await establishKey(state.emailAttempted || state.phoneAttempted || state.registerStarted || state.registered)
+      if (state.rejection) { update('blocked', state.rejection); return }
       if (retryPhoneChallenge) {
         retryPhoneChallenge = false
         if (!config.phone || state.registered || state.registerStarted || state.phoneDelivered) throw new Error('bootstrap_phone_unavailable')
@@ -349,6 +376,10 @@ export function startRegistrationBootstrap(options: {
               ...(state.webOperationId ? { registration_operation_id: state.webOperationId } : {}) } })
           state.registered = true; await save(state)
         } catch (error) {
+          if (error instanceof RegistrationRejected) {
+            state.registerStarted = false; state.rejection = error.reason
+            await save(state); update('blocked', error.reason); return
+          }
           if (error instanceof BootstrapUpgradeRequired && error.registrationRejected) {
             state.registerStarted = false; await save(state); update('blocked', 'client_upgrade_required'); return
           }

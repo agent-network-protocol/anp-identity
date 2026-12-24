@@ -871,6 +871,17 @@ it.each([
   f.controller.dispose();
 });
 
+it('explains the registration quota without offering to resend the SMS', async () => {
+  const f = fixture()
+  f.remote.registrationBootstrapStatus.mockResolvedValue({ ok: true, value: [
+    { id: 'flow', requestId: 'request', phase: 'blocked', reason: 'registration_quota_exceeded' },
+  ] })
+  f.render(); await act(() => f.controller.refresh())
+  expect(screen.getByText(/身份注册名额已用完/)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: '重试发送验证码' })).toBeNull()
+  f.controller.dispose()
+})
+
 it('offers an explicit SMS retry for a blocked challenge, never for an uncertain registration', async () => {
   const f=fixture(); const retry=vi.fn(async()=>({ok:true as const,value:null}));
   Object.assign(f.remote,{retryRegistrationSms:retry});

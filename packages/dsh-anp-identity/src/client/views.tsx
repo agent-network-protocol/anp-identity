@@ -236,6 +236,10 @@ function RegistrationProgress({ controller, bootstrap, approvalCompleted = false
         </div>}
         {bootstrap.phase === 'published' && <p className="anpi-small">注册与发布已完成；还需由 Host 配置协议用途许可和消费者连接。</p>}
         {bootstrap.reason === 'client_upgrade_required' && <p className="anpi-small">短信未发送：注册服务拒绝了当前客户端版本（client.upgrade_required），这不是验证码错误。请让服务管理员核对上方服务地址和客户端版本准入；不要重复创建身份。</p>}
+        {bootstrap.reason === 'registration_quota_exceeded' && <p className="anpi-small">身份注册名额已用完。请选择已有身份，或联系管理员调整注册上限。</p>}
+        {bootstrap.reason === 'handle_unavailable' && <p className="anpi-small">该 Handle 已被占用，请换一个名称注册。</p>}
+        {bootstrap.reason === 'otp_invalid' && <p className="anpi-small">验证码无效或已过期，请重新获取验证码。</p>}
+        {bootstrap.reason === 'registration_closed' && <p className="anpi-small">当前仅允许白名单用户注册，请联系管理员确认注册资格。</p>}
         {bootstrap.reason === 'phone_unavailable' && <p className="anpi-small">短信验证码请求未确认成功，请检查服务端手机号注册配置。不会自动重发或绕过验证。</p>}
         {bootstrap.phase === 'blocked' && ['phone_unavailable','client_upgrade_required'].includes(bootstrap.reason ?? '') &&
           <div><p className="anpi-small">修复服务或版本准入后，可手动重试发送验证码。沿用当前身份，不会再次创建或重放注册。</p>

@@ -785,7 +785,9 @@ export declare const RegistrationBootstrapConfigSchema: z.ZodObject<{
 export type RegistrationBootstrapConfig = z.infer<typeof RegistrationBootstrapConfigSchema>;
 export type RegistrationBootstrapInput = z.input<typeof RegistrationBootstrapConfigSchema>;
 export type RegistrationBootstrapPhase = 'awaiting_approval' | 'awaiting_email_verification' | 'awaiting_phone_verification' | 'registering' | 'publishing' | 'published' | 'registration_uncertain' | 'blocked' | 'disposed';
-export type RegistrationBootstrapReason = 'approval_unavailable' | 'approval_denied' | 'invalid_configuration' | 'credential_unavailable' | 'email_unavailable' | 'phone_unavailable' | 'provider_unavailable' | 'publication_failed' | 'client_upgrade_required';
+declare const rejectionReasons: readonly ["registration_quota_exceeded", "handle_unavailable", "otp_invalid", "registration_closed"];
+type RejectionReason = typeof rejectionReasons[number];
+export type RegistrationBootstrapReason = RejectionReason | 'approval_unavailable' | 'approval_denied' | 'invalid_configuration' | 'credential_unavailable' | 'email_unavailable' | 'phone_unavailable' | 'provider_unavailable' | 'publication_failed' | 'client_upgrade_required';
 /** Safe manager/UI projection; no factor, credential, key or remote response is returned. */
 export interface RegistrationBootstrapStatus {
     id: string;
@@ -815,6 +817,7 @@ export declare function startRegistrationBootstrap(options: {
     /** Explicit owner retry of a failed SMS challenge, never registration or publication. */
     retryPhoneChallenge?: boolean;
 }): RegistrationBootstrapController;
+export {};
 
 // ===== target-policy.d.ts =====
 /** Context-bound protocol authorization with opaque target, scope and temporary-key references. */

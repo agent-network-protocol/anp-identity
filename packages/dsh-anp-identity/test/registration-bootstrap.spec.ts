@@ -33,7 +33,7 @@ it('rejects callback/profile misconfiguration before installing any registration
   expect(RegistrationBootstrapConfigSchema.safeParse({ ...base, accessToken: 'must-not-be-configured' }).success).toBe(false)
 })
 
-async function fixture(options: { missingCredentials?: boolean; uncertainRegistration?: boolean; upgrade?: boolean; registerViaTransport?: boolean; phone?: boolean; phoneRejected?: boolean } = {}) {
+async function fixture(options: { missingCredentials?: boolean; uncertainRegistration?: boolean; upgrade?: boolean; registerViaTransport?: boolean; rejection?: { code: number; message: string; data?: { awiki_code: string } }; phone?: boolean; phoneRejected?: boolean } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'c-bootstrap-unit-')); roots.push(root)
   const context = new Context(); cleanups.push(() => context.fiber.dispose())
   if (!options.missingCredentials) await context.plugin(CredentialsLocal, { path: join(root, '.credentials.yaml'), watch: false })
@@ -51,6 +51,9 @@ async function fixture(options: { missingCredentials?: boolean; uncertainRegistr
   const send: typeof fetch = async (input, init) => {
     const request = new Request(input, init); requests.push(request)
     if (request.url.includes('email-status') && heldStatus) return heldStatus
+    if (options.rejection && request.url.endsWith('/did-auth/rpc')) {
+      return response({ jsonrpc: '2.0', id: 'register-id', error: options.rejection })
+    }
     if (options.upgrade) return response({ error: { message: 'private server detail', data: { awiki_code: 'client.upgrade_required' } } })
     if (request.url.endsWith('/handle/rpc')) {
       const body = await request.clone().json() as { id: string }
@@ -67,7 +70,7 @@ async function fixture(options: { missingCredentials?: boolean; uncertainRegistr
   } as unknown as IdentityManagement
   const register = vi.fn<AnpIdentityService['registerLocalIdentity']>(async (_context, input) => {
     if (options.registerViaTransport) await input.fetch!(new Request(config.origin + '/user-service/v1/did-auth/rpc', {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', method: 'register', params: {} }),
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 'register-id', method: 'register', params: {} }),
     }))
     if (options.uncertainRegistration) throw new Error('fixture lost registration result')
     await input.credentials.set(reference, config.origin, { accessToken: 'unit-private-device-token', deviceId: 'device', signingKeyId: reference.did + '#device' })
@@ -120,6 +123,35 @@ it('retains an uncertain registration outcome without retrying it after restart'
   const second = f.start()
   await vi.waitFor(() => expect(second.status().phase).toBe('registration_uncertain'))
   expect(f.register).toHaveBeenCalledOnce()
+})
+
+it.each([
+  [{ code: -32004, message: 'private detail', data: { awiki_code: 'identity.registration_quota_exceeded' } }, 'registration_quota_exceeded'],
+  [{ code: -32004, message: 'Handle registration quota exceeded (10/10)' }, 'registration_quota_exceeded'],
+  [{ code: -32004, message: '验证码无效或已过期' }, 'otp_invalid'],
+  [{ code: -32004, message: "Handle 'agent' 已被占用" }, 'handle_unavailable'],
+  [{ code: -32001, message: 'Handle registration is currently closed. Only whitelisted phone numbers, emails, or Telegram users can register.' }, 'registration_closed'],
+] as const)('persists an explicit register rejection without replaying it (%s)', async (rejection, reason) => {
+  const f = await fixture({ phone: true, registerViaTransport: true, rejection }); f.approve()
+  const first = f.start()
+  await vi.waitFor(() => expect(first.status().phase).toBe('awaiting_phone_verification'))
+  first.submitOtp('314159')
+  await vi.waitFor(() => expect(first.status()).toMatchObject({ phase: 'blocked', reason }))
+  await first.dispose()
+  const second = f.start()
+  await vi.waitFor(() => expect(second.status()).toMatchObject({ phase: 'blocked', reason }))
+  expect(f.register).toHaveBeenCalledOnce()
+  const journal = await readFile(join(await realpath(f.root), 'registration-bootstrap', sha(f.config.id), 'state.json'), 'utf8')
+  expect(journal + JSON.stringify(second.status())).not.toContain(rejection.message)
+})
+
+it('keeps unknown registration failures uncertain and does not expose the server message', async () => {
+  const f = await fixture({ registerViaTransport: true, uncertainRegistration: true,
+    rejection: { code: -32004, message: 'private server detail' } })
+  f.approve(); f.verify()
+  const controller = f.start()
+  await vi.waitFor(() => expect(controller.status().phase).toBe('registration_uncertain'))
+  expect(JSON.stringify(controller.status())).not.toContain('private server detail')
 })
 
 it('closes the initial journal permission when its single registration attempt finishes', async () => {
