@@ -121,9 +121,14 @@ export function apply(ctx) {
       if (!server || !connection) throw new Error('acceptance_web_unavailable');
       const origin = server.getOrigin();
       if (!origin.startsWith('http://127.0.0.1:')) throw new Error('acceptance_web_not_loopback');
-      return { origin, authenticatedUrl: connection.authenticatedUrl(origin) };
+      if (typeof connection.authenticatedUrl === 'function') return { origin, authenticatedUrl: connection.authenticatedUrl(origin) };
+      const entries = [];
+      ctx.emit(server, 'webserver/entry-url', origin, entries);
+      const login = entries.find(entry => entry.open && new URL(entry.url).origin === origin);
+      if (!login) throw new Error('acceptance_web_unavailable');
+      return { origin, authenticatedUrl: login.url };
     }
-    if (method === 'tools') return ctx.tools.definitions().map(tool => tool.name);
+    if (method === 'tools') return (ctx.tools.definitions?.() ?? ctx.tools.getAll()).map(tool => tool.name);
     if (method === 'model/task' || method === 'model/followup' || method === 'model/resume') {
       if (process.env.DSH_ACCEPTANCE_REAL_MODEL !== '1' || typeof input.task !== 'string' || input.task.length > 4000)
         throw new Error('acceptance_model_request_rejected');

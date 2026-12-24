@@ -36,6 +36,8 @@ export default defineConfig({
   }],
   resolve: {
     alias: [
+      // The package root is the Host entry. Render the same client components as the browser.
+      { find: /^@deepseek-ai\/dsh-client-ui-primitives$/, replacement: fileURLToPath(import.meta.resolve('@deepseek-ai/dsh-client-ui-primitives/src/client/index.ts')) },
       { find: '@agent-network-protocol/anp-identity/provider', replacement: fileURLToPath(new URL('../../bindings/node/provider.js', import.meta.url)) },
       { find: '@agent-network-protocol/anp-identity', replacement: fileURLToPath(new URL('../../bindings/node/index.js', import.meta.url)) },
       ...harnessAliases,

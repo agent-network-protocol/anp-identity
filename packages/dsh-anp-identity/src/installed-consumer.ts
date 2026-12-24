@@ -1,9 +1,9 @@
-import { Context, type Fiber } from '@deepseek-ai/cordis'
+import type { Context, Fiber } from '@deepseek-ai/cordis'
 
 /** Get the owning Host across the supported Cordis context APIs. */
 export function contextRoot(context: Context): Context {
-  const root = (Context as typeof Context & { readonly root?: symbol }).root
-  return root === undefined ? context.root : Reflect.get(context, root) as Context
+  // The Host and the installed plugin can resolve different Cordis versions.
+  return (Reflect.get(context, Symbol.for('cordis.root')) ?? Reflect.get(context, 'root')) as Context
 }
 
 /** Installed metadata supplied by the Host Loader, never by a consumer request. */
