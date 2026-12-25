@@ -16,6 +16,7 @@ import { EncryptedManagementCredentialBroker } from './management-credentials.js
 import { exactHttps, parsePublicJson, publicationRedirectUri } from './publication-http.js'
 import { PublicationCapabilitiesSchema } from './publication-types.js'
 import { PROTOCOL_BOOTSTRAP_CONSUMER } from './protocol-bootstrap.js'
+import { privateMode } from './private-mode.js'
 import { syncDirectory } from './sync-directory.js'
 import { identityClientVersionHeader } from './client-metadata.js'
 
@@ -203,7 +204,8 @@ export function startRegistrationBootstrap(options: {
     assertActive()
     const base = await realpath(config.stateRoot)
     assertActive()
-    if ((await lstat(base)).mode & 0o077) throw new Error('bootstrap_state_unavailable')
+    const baseInfo = await lstat(base)
+    if (!baseInfo.isDirectory() || baseInfo.isSymbolicLink() || !privateMode(baseInfo.mode)) throw new Error('bootstrap_state_unavailable')
     root = join(base, 'registration-bootstrap', digest(config.id))
     await mkdir(root, { recursive: true, mode: 0o700 })
     assertActive()
@@ -236,7 +238,7 @@ export function startRegistrationBootstrap(options: {
       try {
         const info = await lstat(marker)
         assertActive()
-        if (!info.isFile() || info.isSymbolicLink() || (info.mode & 0o077)) throw new BootstrapCredentialStateUnavailable()
+        if (!info.isFile() || info.isSymbolicLink() || !privateMode(info.mode)) throw new BootstrapCredentialStateUnavailable()
       } catch { throw new BootstrapCredentialStateUnavailable() }
     }
     const key = await secret!.getKey()
@@ -246,7 +248,7 @@ export function startRegistrationBootstrap(options: {
     catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
       const info = await lstat(marker)
-      if (!info.isFile() || info.isSymbolicLink() || (info.mode & 0o077)) throw new Error('bootstrap_state_unavailable')
+      if (!info.isFile() || info.isSymbolicLink() || !privateMode(info.mode)) throw new Error('bootstrap_state_unavailable')
       assertActive(); return
     }
     try { assertActive(); await file.writeFile('1\n'); assertActive(); await file.sync(); assertActive() } finally { await file.close() }
@@ -256,7 +258,7 @@ export function startRegistrationBootstrap(options: {
   const journal = async (): Promise<Journal> => {
     try {
       const path = join(root!, 'state.json'); const info = await lstat(path)
-      if (!info.isFile() || info.isSymbolicLink() || (info.mode & 0o077) || info.size > 16384) throw new Error('bootstrap_state_unavailable')
+      if (!info.isFile() || info.isSymbolicLink() || !privateMode(info.mode) || info.size > 16384) throw new Error('bootstrap_state_unavailable')
       const value = JournalSchema.parse(JSON.parse(await readFile(path, 'utf8')))
       assertActive()
       if (value.fingerprint !== fingerprint) throw new Error('bootstrap_configuration_changed')

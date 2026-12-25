@@ -24,7 +24,7 @@ if (process.argv.includes('--update')) {
 
 let expected
 try {
-  expected = await readFile(fixture, 'utf8')
+  expected = (await readFile(fixture, 'utf8')).replaceAll('\r\n', '\n')
 } catch {
   throw new Error('public API fixture is missing; run npm run update:public')
 }
